@@ -108,3 +108,19 @@ export function solfeggioPull(f0: number): number {
   }
   return bestPull;
 }
+
+/**
+ * Map frequency to diatonic note index (0-7) for stella octangula vertices.
+ * C=0, D=1, E=2, F=3, G=4, A=5, B=6, C'=7 (high C maps to 7).
+ * Chromatic notes (sharps/flats) snap to the nearest diatonic note.
+ * Returns -1 if f0 is invalid.
+ */
+// C  Db  D  Eb  E  F  Gb  G  Ab  A  Bb  B
+const CHROMATIC_TO_DIATONIC = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+
+export function freqToNoteIndex(f0: number): number {
+  if (f0 <= 0) return -1;
+  const midi = 12 * Math.log2(f0 / 440) + 69;
+  const pitchClass = ((Math.round(midi) % 12) + 12) % 12;
+  return CHROMATIC_TO_DIATONIC[pitchClass];
+}

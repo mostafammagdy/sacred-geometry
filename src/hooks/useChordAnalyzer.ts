@@ -4,7 +4,7 @@ import type { AudioParams } from './useWebGL';
 import type { PitchResult } from './usePitchDetector';
 import { expSmooth, computeRMS, computeHarmonicity } from '../math/fastMath';
 import { computeConsonance } from '../math/consonance';
-import { snapRatio, freqToHue, hueToRGB, freqToCymatic, solfeggioPull } from '../math/musicTheory';
+import { snapRatio, freqToHue, hueToRGB, freqToCymatic, solfeggioPull, freqToNoteIndex } from '../math/musicTheory';
 
 const NOISE_GATE = 0.008; // RMS below this = silence, hold previous values
 
@@ -43,6 +43,7 @@ export function useChordAnalyzer(
     prevEnergy: 0,
     cymatic: 5.0,
     solfeggio: 0.0,
+    activeNotes: [0, 0, 0, 0, 0, 0, 0, 0],
   });
 
   const analyze = useCallback((engine: AudioEngine, pitch: PitchResult) => {
@@ -128,6 +129,23 @@ export function useChordAnalyzer(
     const rawCoherence = (1.0 - (dissonance)) * harmonicity;
     const coherence = expSmooth(rawCoherence, prev.coherence, ALPHA.coherence);
 
+    // --- Active notes for stella octangula (8 vertices = 8 diatonic notes) ---
+    const targetNotes = [0, 0, 0, 0, 0, 0, 0, 0];
+    if (pitch.f0 > 0 && rms >= NOISE_GATE) {
+      const mainNote = freqToNoteIndex(pitch.f0);
+      if (mainNote >= 0) targetNotes[mainNote] = Math.min(1, amplitude * 4);
+      // Overtones activate additional vertices
+      for (const otFreq of pitch.overtones) {
+        const otNote = freqToNoteIndex(otFreq);
+        if (otNote >= 0 && otNote !== mainNote) {
+          targetNotes[otNote] = Math.max(targetNotes[otNote], 0.5);
+        }
+      }
+    }
+    const activeNotes = prev.activeNotes.map(
+      (p: number, i: number) => expSmooth(targetNotes[i], p, 0.15)
+    );
+
     // --- Write to audioRef (read by WebGL render loop) ---
     audioRef.current.amplitude = amplitude;
     audioRef.current.folds = folds;
@@ -138,12 +156,13 @@ export function useChordAnalyzer(
     audioRef.current.color = [colorR, colorG, colorB];
     audioRef.current.cymatic = cymatic;
     audioRef.current.solfeggio = solfeggio;
+    audioRef.current.activeNotes = activeNotes;
 
     // --- Store for next frame ---
     prevRef.current = {
       amplitude, dissonance, folds, harmonicity,
       impact, coherence, colorR, colorG, colorB,
-      prevEnergy: energy, cymatic, solfeggio,
+      prevEnergy: energy, cymatic, solfeggio, activeNotes,
     };
   }, [audioRef]);
 

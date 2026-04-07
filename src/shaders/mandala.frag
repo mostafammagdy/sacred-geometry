@@ -179,11 +179,11 @@ vec2 metatronsCube(vec2 uv, float folds, float innerR, float outerR, float time)
 float mandalaLayer(vec2 uv, float folds, float amplitude, float harmonicity, float time) {
     vec2 kp = kaleido(uv, folds);
 
-    // Domain distortion
-    float distort = (1.0 - harmonicity) * 0.035;
+    // Domain distortion — very subtle heat shimmer, not jagged aliasing
+    float distort = (1.0 - harmonicity) * 0.012;
     kp += distort * vec2(
-        sin(kp.y * 15.0 + time * 3.0),
-        cos(kp.x * 15.0 + time * 2.5)
+        sin(kp.y * 10.0 + time * 2.0),
+        cos(kp.x * 10.0 + time * 1.8)
     );
 
     float rk = length(kp);
@@ -299,32 +299,29 @@ void main() {
             d = smin(cheapFlower, cheapRing, 0.02);
         }
 
-        // =======================================================
-        // ENHANCEMENT 1: SDF CONTOUR BANDS
-        // Colored bands that follow geometry contours
-        // Band spacing driven by amplitude (louder = tighter = denser)
-        // =======================================================
-
-        float bandFreq = 30.0 + u_amplitude * 60.0; // more bands when loud
-        float bandPhase = d * bandFreq - u_time * 0.5;
-        float bands = 0.5 + 0.5 * sin(bandPhase);
-        // Fade bands with distance from geometry edge
-        float bandFade = exp(-abs(d) * 8.0);
-        float bandIntensity = bands * bandFade * 0.25;
-
-        // Edge glow
+        // Edge glow — the primary visual
         float glow = 0.002 / (abs(d) + 0.002);
 
         // Layer opacity: center layer strongest, outer layers fainter
-        float layerAlpha = layer == 1 ? 1.0 : 0.35;
+        float layerAlpha = layer == 1 ? 1.0 : 0.30;
 
-        // Color per layer: shift palette slightly
+        // Color per layer
         float colorShift = li * 0.15;
         vec3 lineColor = palette(length(layerUV) * 2.5 + u_time * 0.2 + colorShift, u_color);
-        vec3 bandColor = palette(length(layerUV) * 1.5 + u_time * 0.15 + colorShift + 0.3, u_color);
 
-        // Combine edge glow + contour bands for this layer
-        col += (glow * lineColor * 0.7 + bandIntensity * bandColor * 0.4) * layerAlpha;
+        // Contour bands: ONLY at high amplitude (climax moments), fade in above 0.5
+        float bandGate = smoothstep(0.5, 0.8, u_amplitude);
+        float bandContrib = 0.0;
+        if (bandGate > 0.01) {
+            float bandFreq = 30.0 + u_amplitude * 40.0;
+            float bandPhase = d * bandFreq - u_time * 0.5;
+            float bands = 0.5 + 0.5 * sin(bandPhase);
+            float bandFade = exp(-abs(d) * 10.0);
+            bandContrib = bands * bandFade * 0.15 * bandGate;
+        }
+
+        vec3 bandColor = palette(length(layerUV) * 1.5 + u_time * 0.15 + colorShift + 0.3, u_color);
+        col += (glow * lineColor * 0.6 + bandContrib * bandColor) * layerAlpha;
 
         // Subtle fill on the central flower (only main layer)
         if (layer == 1) {
@@ -357,71 +354,56 @@ void main() {
     float lineVisibility = smoothstep(0.3, 0.7, consonance);
     float metLineGlow = 0.0015 / (abs(metLines) + 0.0015);
     vec3 metLineColor = palette(length(metUV) * 2.0 + u_time * 0.15 + 0.2, u_color);
-    col += metLineGlow * metLineColor * lineVisibility * 0.25;
+    col += metLineGlow * metLineColor * lineVisibility * 0.18;
 
     // Vertex jewels — small bright dots, always present but subtle
     float jewelGlow = 0.003 / (metJewels * metJewels + 0.003);
     vec3 jewelColor = palette(u_time * 0.08, u_color) * 1.2 + vec3(0.15);
-    col += jewelGlow * jewelColor * 0.15;
+    col += jewelGlow * jewelColor * 0.10;
 
     // ===========================================================
-    // ENHANCEMENT 2: FLOWER OF LIFE OVERLAY
-    // Hex grid of overlapping circles
-    // Visibility driven by harmonicity (pure = visible, noisy = dissolved)
+    // FLOWER OF LIFE — harmonicity reward
+    // Only emerges when tone is pure; hidden in noise
     // ===========================================================
 
-    float folRadius = 0.06 + 0.01 * sin(u_time * 0.4);
-    vec2 folUV = rot(baseUV, -u_time * 0.03); // slight counter-rotation
-    float fol = flowerOfLife(folUV, folRadius, u_folds);
+    float folVisibility = smoothstep(0.65, 0.95, u_harmonicity);
+    if (folVisibility > 0.01) {
+        float folRadius = 0.06 + 0.01 * sin(u_time * 0.4);
+        vec2 folUV = rot(baseUV, -u_time * 0.03);
+        float fol = flowerOfLife(folUV, folRadius, u_folds);
 
-    // Edge lines of the Flower of Life
-    float folGlow = 0.002 / (abs(fol) + 0.002);
+        float folGlow = 0.002 / (abs(fol) + 0.002);
+        float folRadialFade = smoothstep(0.45, 0.12, r);
 
-    // Visibility driven by harmonicity: pure = clear, noisy = faded
-    float folVisibility = smoothstep(0.5, 0.9, u_harmonicity);
-
-    // Tighter radial fade — confine to inner mandala area
-    float folRadialFade = smoothstep(0.45, 0.12, r);
-
-    vec3 folColor = palette(length(folUV) * 4.0 + u_time * 0.1 + 0.5, u_color);
-    col += folGlow * folColor * folVisibility * folRadialFade * 0.2;
-
-    // Flower of Life contour bands (very subtle texture)
-    float folBands = 0.5 + 0.5 * sin(fol * 50.0 + u_time * 0.3);
-    float folBandFade = exp(-abs(fol) * 12.0);
-    col += folBands * folBandFade * folColor * folVisibility * folRadialFade * 0.03;
+        vec3 folColor = palette(length(folUV) * 4.0 + u_time * 0.1 + 0.5, u_color);
+        col += folGlow * folColor * folVisibility * folRadialFade * 0.18;
+    }
 
     // ===========================================================
-    // GOLDEN SPIRAL (phi growth rate)
-    // Tightness driven by amplitude, rotation by time
-    // ===========================================================
-
-    float spiralTight = 0.8 + u_amplitude * 0.6;
-    float spiralRot = u_time * 0.2;
-    float spiral = sdGoldenSpiral(baseUV, spiralTight, spiralRot);
-    float spiralGlow = 0.0015 / (spiral + 0.0015);
-    // Fade toward edges, keep subtle
-    float spiralFade = smoothstep(0.7, 0.15, r);
-    vec3 spiralColor = palette(length(baseUV) * 3.0 + u_time * 0.1 + 0.7, u_color);
-    col += spiralGlow * spiralColor * spiralFade * 0.15;
-
-    // ===========================================================
-    // SOLFEGGIO RESONANCE
-    // Geometry crystallizes when near healing frequencies
-    // Subtle stabilization ring, not a badge
+    // SOLFEGGIO REWARD — golden spiral + resonance ring
+    // Only visible near healing frequencies (396, 417, 528, 639, 741, 852 Hz)
+    // Complex mandala details fade, spiral + ring become the star
     // ===========================================================
 
     if (u_solfeggio > 0.05) {
-        // Resonance ring: appears at a specific radius, sharpens with solfeggio strength
+        // Golden spiral emerges as solfeggio reward
+        float spiralTight = 0.8 + u_amplitude * 0.4;
+        float spiralRot = u_time * 0.15;
+        float spiral = sdGoldenSpiral(baseUV, spiralTight, spiralRot);
+        float spiralGlow = 0.0015 / (spiral + 0.0015);
+        float spiralFade = smoothstep(0.65, 0.1, r);
+        vec3 spiralColor = palette(length(baseUV) * 3.0 + u_time * 0.1 + 0.7, u_color);
+        col += spiralGlow * spiralColor * spiralFade * 0.2 * u_solfeggio;
+
+        // Resonance ring
         float resRadius = 0.35 + 0.1 * sin(u_time * 0.2);
         float resRing = sdRing(baseUV, resRadius, 0.002 + u_solfeggio * 0.004);
         float resGlow = 0.002 / (abs(resRing) + 0.002);
-        // Warm golden tint for Solfeggio resonance
         vec3 resColor = mix(u_color, vec3(1.0, 0.9, 0.6), 0.5);
         col += resGlow * resColor * u_solfeggio * 0.2;
 
-        // Subtle overall sharpening: boost existing geometry contrast
-        col *= 1.0 + u_solfeggio * 0.08;
+        // Subtle sharpening
+        col *= 1.0 + u_solfeggio * 0.06;
     }
 
     // ===========================================================
@@ -432,16 +414,15 @@ void main() {
     float vignette = 1.0 - smoothstep(0.3, 1.0, r * (0.8 + u_dissonance * 0.8));
     col *= mix(1.0, vignette, 0.3 + u_dissonance * 0.5);
 
-    // Impact bloom
-    col += vec3(u_impact * 0.6) * smoothstep(0.5, 0.0, r);
+    // Impact bloom — restrained
+    col += vec3(u_impact * 0.35) * smoothstep(0.5, 0.0, r);
 
     // Coherence peak
     float peak = smoothstep(0.75, 1.0, u_coherence);
-    col *= 1.0 + peak * 0.15;
-    col += vec3(0.04, 0.02, 0.0) * smoothstep(0.9, 1.0, u_coherence);
+    col *= 1.0 + peak * 0.10;
 
-    // Amplitude ambient glow
-    col += u_color * u_amplitude * 0.03;
+    // Amplitude ambient glow — very faint, preserve the void
+    col += u_color * u_amplitude * 0.015;
 
     // Background
     vec3 bg = vec3(0.008, 0.006, 0.012);
