@@ -377,7 +377,7 @@ export function useWebGL(
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
     if (!gl) {
       console.error('WebGL2 not supported');
       return;
@@ -560,7 +560,7 @@ export function useWebGL(
       gl.disable(gl.CULL_FACE);
 
       // Draw edge quads
-      gl.uniform1f(wireLineWidthLoc, isMobile ? 1.0 : 1.5);
+      gl.uniform1f(wireLineWidthLoc, isMobile ? 1.8 : 2.4);
       gl.drawElements(gl.TRIANGLES, edgeIndices.length, gl.UNSIGNED_SHORT, 0);
 
       // Draw vertex jewels (points)

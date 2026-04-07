@@ -19,10 +19,13 @@ uniform float u_lineWidth; // screen-space half-width in pixels
 out float v_glow;
 out vec3 v_color;
 flat out int v_mode; // 0 = edge, 1 = point, 2 = face
+out float v_edge;    // edge quad: -1 to +1 across width (for soft falloff)
 
 void main() {
     v_glow = a_glow;
     v_color = a_color;
+
+    v_edge = 0.0;
 
     // Face triangle vertex — straight MVP transform
     if (a_side > 1.5) {
@@ -41,6 +44,7 @@ void main() {
 
     // Edge quad (a_side is -1 or +1)
     v_mode = 0;
+    v_edge = a_side; // interpolates across quad width for soft falloff
 
     // Quad-line rendering: expand edge into screen-space thick line
     vec4 clipA = u_mvp * vec4(a_position, 1.0);
