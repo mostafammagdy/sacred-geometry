@@ -51,7 +51,7 @@ vec2 kaleido(vec2 p, float n) {
     // Smooth mirror: sqrt(x^2 + eps) instead of abs(x)
     // This bends geometry at the seam instead of snapping it,
     // keeping vertices connected across fold boundaries
-    float eps = 0.008;
+    float eps = 0.018;
     float folded = sqrt(sector * sector + eps * eps);
     return vec2(cos(folded), sin(folded)) * length(p);
 }
@@ -201,16 +201,15 @@ float mandalaLayer(vec2 uv, float folds, float amplitude, float harmonicity, flo
     // Mid ring
     float ring2 = sdRing(kp, 0.38, 0.005 + harmonicity * 0.006);
 
-    // Outer polygon (double folds)
-    vec2 outerP = kaleido(uv, folds * 2.0);
-    float outerShape = sdPolygon(outerP, 0.50, folds * 2.0);
+    // Outer polygon (double folds) — sdPolygon has built-in angular symmetry
+    float outerShape = sdPolygon(uv, 0.50, folds * 2.0);
     float outerRing = abs(outerShape) - 0.004;
 
     // Outermost ring
     float ring3 = sdRing(kp, 0.60, 0.003);
 
-    // Fractal detail — re-folded
-    vec2 fkp = kaleido(kp * 2.5, folds * 2.0);
+    // Fractal detail — re-folded at same fold count (no competing seams)
+    vec2 fkp = kaleido(kp * 2.5, folds);
     float fractalDetail = sdPolygon(fkp, 0.13, folds);
     float fractalRing = abs(fractalDetail) - 0.003;
 
@@ -232,21 +231,19 @@ float mandalaLayer(vec2 uv, float folds, float amplitude, float harmonicity, flo
     d = smin(d, spoke + 0.015 * (1.0 - spokeMask), 0.008);
 
     // --- CYMATIC POLYGON (Chladni plate shape from pitch) ---
-    // Separate layer behind the fold-driven geometry
-    // u_cymatic gives continuous side count from detected frequency
-    vec2 cyP = kaleido(uv, u_cymatic);
-    float cymaticShape = sdPolygon(cyP, 0.32, u_cymatic);
+    // sdPolygon directly on uv — clean readable shape from detected frequency
+    float cymaticShape = sdPolygon(uv, 0.32, u_cymatic);
     float cymaticRing = abs(cymaticShape) - 0.003;
     d = smin(d, cymaticRing, 0.02);
 
     // --- NESTED POLYGON PROGRESSION ---
-    // Two concentric polygons with increasing sides
+    // Clean concentric polygons — sdPolygon directly, no kaleido seams
     vec2 nest1UV = rot(uv, time * 0.05);
-    float nest1 = sdPolygon(kaleido(nest1UV, folds + 1.0), 0.27, folds + 1.0);
+    float nest1 = sdPolygon(nest1UV, 0.27, folds + 1.0);
     d = smin(d, abs(nest1) - 0.002, 0.012);
 
     vec2 nest2UV = rot(uv, -time * 0.04);
-    float nest2 = sdPolygon(kaleido(nest2UV, folds + 2.0), 0.39, folds + 2.0);
+    float nest2 = sdPolygon(nest2UV, 0.39, folds + 2.0);
     d = smin(d, abs(nest2) - 0.002, 0.012);
 
     return d;
