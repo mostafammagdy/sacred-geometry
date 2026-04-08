@@ -69,7 +69,7 @@ export function analyzeFrame(
   timeBuf: Float32Array,
   freqBuf: Float32Array,
   f0: number,
-  clarity: number,
+  _clarity: number,
   overtones: number[],
   prev: AnalyzerState,
 ): { params: AudioParams; next: AnalyzerState } {
