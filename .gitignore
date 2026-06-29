@@ -27,3 +27,7 @@ dist-ssr
 
 # Claude Code local agent config
 .claude/
+
+# Private docs — kept local, not published to the public repo
+PORTFOLIO.md
+SOUND-TO-GEOMETRY.md
