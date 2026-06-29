@@ -7,17 +7,20 @@ import { usePitchDetector } from './hooks/usePitchDetector';
 import { useChordAnalyzer } from './hooks/useChordAnalyzer';
 import { useOfflineAnalyzer } from './hooks/useOfflineAnalyzer';
 import { DEFAULT_AUDIO, type AudioParams } from './hooks/useWebGL';
+import { DEFAULT_DEBUG_INFO, DEFAULT_PERF_INFO, type DebugInfo, type PerfInfo } from './types/debug';
 
 type Mode = 'idle' | 'mic' | 'file-loading' | 'file-ready';
 
 function App() {
   const audioRef = useRef<AudioParams>({ ...DEFAULT_AUDIO });
+  const debugRef = useRef<DebugInfo>({ ...DEFAULT_DEBUG_INFO });
+  const perfRef = useRef<PerfInfo>({ ...DEFAULT_PERF_INFO });
   const [mode, setMode] = useState<Mode>('idle');
 
   // Live mic mode
   const { engineRef, start: startMic, running: micRunning } = useAudioEngine();
   const { detect } = usePitchDetector();
-  const { analyze } = useChordAnalyzer(audioRef);
+  const { analyze } = useChordAnalyzer(audioRef, debugRef);
 
   // File mode
   const {
@@ -79,7 +82,7 @@ function App() {
 
   return (
     <>
-      <Canvas audioRef={audioRef} />
+      <Canvas audioRef={audioRef} perfRef={perfRef} />
       {showStart && (
         <StartButton
           onMic={handleMic}
@@ -88,7 +91,7 @@ function App() {
           progress={progress}
         />
       )}
-      <DebugOverlay audioRef={audioRef} />
+      <DebugOverlay audioRef={audioRef} debugRef={debugRef} perfRef={perfRef} />
     </>
   );
 }

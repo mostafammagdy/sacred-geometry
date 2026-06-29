@@ -4,6 +4,16 @@ export function expSmooth(target: number, prev: number, alpha: number): number {
 }
 
 /**
+ * Adjust a per-frame smoothing alpha for actual frame duration.
+ * Alphas are tuned for 60fps (baseDt = 1/60). On faster/slower displays,
+ * this scales the alpha so perceived smoothing speed stays constant.
+ */
+const BASE_DT = 1 / 60;
+export function dtAlpha(alpha: number, dt: number): number {
+  return 1 - Math.pow(1 - alpha, dt / BASE_DT);
+}
+
+/**
  * Parabolic interpolation for sub-bin frequency accuracy.
  * Given FFT magnitudes at bins i-1, i, i+1 and sample rate / fft size,
  * returns the interpolated frequency in Hz.

@@ -4,6 +4,7 @@ import fragSrc from '../shaders/mandala.frag';
 import wireVertSrc from '../shaders/wireframe.vert';
 import wireFragSrc from '../shaders/wireframe.frag';
 import { freqToHue, hueToRGB } from '../math/musicTheory';
+import type { PerfInfo } from '../types/debug';
 
 /** Audio parameters that get written every frame from the audio pipeline */
 export interface AudioParams {
@@ -370,6 +371,7 @@ function buildGlowMap(faceVertOffset: number, pointOffset: number): Map<number, 
 export function useWebGL(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   audioRef: RefObject<AudioParams>,
+  perfRef?: RefObject<PerfInfo | null>,
 ) {
   const startTimeRef = useRef(0);
 
@@ -377,7 +379,11 @@ export function useWebGL(
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+    const gl = canvas.getContext('webgl2', {
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
     if (!gl) {
       console.error('WebGL2 not supported');
       return;
@@ -464,11 +470,19 @@ export function useWebGL(
     const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
     const quality = isMobile ? 0.5 : 1.0;
 
+    // ── Adaptive resolution scaling ──────────────────────────────────
+    // Discrete DPR ladder (index 0 = crispest). We never exceed the
+    // device's real DPR. Phones start lower since high-DPI fill rate is brutal.
+    const DPR_LADDER = [2.0, 1.5, 1.0, 0.75];
+    let dprIndex = isMobile ? 2 : 0;
+
     // ── Resize handling ──
+    let effectiveDpr = 1; // last DPR actually applied (for the debug overlay)
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = canvas.clientWidth * dpr;
-      const h = canvas.clientHeight * dpr;
+      const dpr = Math.min(window.devicePixelRatio || 1, DPR_LADDER[dprIndex]);
+      effectiveDpr = dpr;
+      const w = Math.round(canvas.clientWidth * dpr);
+      const h = Math.round(canvas.clientHeight * dpr);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -484,17 +498,68 @@ export function useWebGL(
     startTimeRef.current = performance.now() / 1000;
     let rafId = 0;
     let smoothedBreath = 0; // somatic breathing: heavily smoothed amplitude
+    let lastFrameTime = 0;
+    let smoothedFps = 60;   // EMA of instantaneous fps for a stable readout
+
+    // Adaptive-DPR FPS tracking (hysteresis to avoid oscillation)
+    let fpsAccum = 0;        // accumulated dt within the current window
+    let fpsFrames = 0;       // frames within the current window
+    let goodWindows = 0;     // consecutive comfortable windows (for upscaling)
+    let lastAdjust = 0;      // timestamp (s) of last evaluation
+    const WARMUP_S = 1.5;    // ignore the janky startup period
+    const WINDOW_S = 1.0;    // evaluate at most once per second
+    const FPS_LOW = 50;      // below this → drop a rung immediately
+    const FPS_HIGH = 58;     // above this → counts as a comfortable window
+    const UPSCALE_WINDOWS = 4; // consecutive good windows required to climb
 
     const render = () => {
       const now = performance.now() / 1000;
       const elapsed = now - startTimeRef.current;
+      const dt = lastFrameTime > 0 ? now - lastFrameTime : 1 / 60;
+      lastFrameTime = now;
+
+      // Smoothed fps + current DPR for the debug overlay (zero React re-renders)
+      if (dt > 0) smoothedFps += (1 / dt - smoothedFps) * 0.1;
+      if (perfRef?.current) {
+        perfRef.current.fps = smoothedFps;
+        perfRef.current.dpr = effectiveDpr;
+      }
+
+      // ── Adaptive DPR evaluation ──
+      fpsAccum += dt;
+      fpsFrames++;
+      if (elapsed > WARMUP_S && now - lastAdjust >= WINDOW_S && fpsAccum > 0) {
+        const avgFps = fpsFrames / fpsAccum;
+        if (avgFps < FPS_LOW && dprIndex < DPR_LADDER.length - 1) {
+          // Struggling: drop a rung right away and reset upscale streak.
+          dprIndex++;
+          goodWindows = 0;
+          resize();
+        } else if (avgFps > FPS_HIGH && dprIndex > 0) {
+          // Headroom: only climb after a sustained comfortable streak.
+          goodWindows++;
+          if (goodWindows >= UPSCALE_WINDOWS) {
+            dprIndex--;
+            goodWindows = 0;
+            resize();
+          }
+        } else {
+          // Neither clearly struggling nor comfortable: reset the streak.
+          goodWindows = 0;
+        }
+        lastAdjust = now;
+        fpsAccum = 0;
+        fpsFrames = 0;
+      }
       const audio = audioRef.current;
 
       // ── Pass 1: Mandala (fullscreen 2D SDF) ──
       gl.useProgram(mandalaProgram);
       gl.bindVertexArray(mandalaVAO);
 
-      gl.uniform1f(mandalaLocs.u_time, elapsed);
+      // Wrap time to prevent float32 precision loss after long sessions
+      // 1000s cycle = ~16 min, plenty for all shader animations (longest period ~5.5s)
+      gl.uniform1f(mandalaLocs.u_time, elapsed % 1000);
       gl.uniform2f(mandalaLocs.u_resolution, canvas.width, canvas.height);
       gl.uniform1f(mandalaLocs.u_folds, audio.folds);
       gl.uniform1f(mandalaLocs.u_dissonance, audio.dissonance);
@@ -528,13 +593,15 @@ export function useWebGL(
       projMatrix.set(proj);
 
       // Somatic breathing: very slow follow, max 15% scale increase
-      smoothedBreath += (audio.amplitude - smoothedBreath) * 0.03;
+      const breathAlpha = 1 - Math.pow(1 - 0.03, dt / (1/60));
+      smoothedBreath += (audio.amplitude - smoothedBreath) * breathAlpha;
       const breathScale = 1.0 + smoothedBreath * 0.15;
 
       // Model: slow rotation + breath scale
       modelMatrix.set([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
-      mat4RotateY(modelMatrix, modelMatrix, elapsed * 0.3);
-      mat4RotateX(modelMatrix, modelMatrix, elapsed * 0.2);
+      const wrappedTime = elapsed % 1000;
+      mat4RotateY(modelMatrix, modelMatrix, wrappedTime * 0.3);
+      mat4RotateX(modelMatrix, modelMatrix, wrappedTime * 0.2);
       // Uniform scale (multiply 3x3 rotation submatrix)
       for (let i = 0; i < 12; i++) if (i % 4 !== 3) modelMatrix[i] *= breathScale;
 
@@ -588,5 +655,5 @@ export function useWebGL(
       gl.deleteBuffer(wireIBO);
       gl.deleteProgram(wireProgram);
     };
-  }, [canvasRef, audioRef]);
+  }, [canvasRef, audioRef, perfRef]);
 }

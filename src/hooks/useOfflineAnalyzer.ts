@@ -183,7 +183,7 @@ export function useOfflineAnalyzer() {
       }
 
       const freqBuf = magnitudeSpectrum(chunk);
-      const { params, next } = analyzeFrame(chunk, freqBuf, f0, clar, overtones, prev);
+      const { params, next } = analyzeFrame(chunk, freqBuf, f0, clar, overtones, prev);  // debug not needed offline
 
       writeFrame(tl, frame, params);
       prev = next;

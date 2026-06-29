@@ -2,8 +2,17 @@
  * Sacred ratio snapping (harmonic anchoring).
  * Applies a magnetic pull toward pure sacred ratios when within 2% threshold.
  */
-const SACRED_RATIOS = [1.0, 1.2, 1.25, 1.333, 1.5, 1.618];
+const SACRED_RATIOS = [1.0, 1.2, 1.25, 1.333, 1.5, 1.618] as const;
 const SNAP_THRESHOLD = 0.035;
+
+const RATIO_LABELS: Record<number, string> = {
+  1.0:   '1:1',
+  1.2:   '6:5',
+  1.25:  '5:4',
+  1.333: '4:3',
+  1.5:   '3:2',
+  1.618: 'phi',
+};
 
 export function snapRatio(r: number): number {
   // Normalize to [1, 2]
@@ -115,6 +124,26 @@ export function solfeggioPull(f0: number): number {
  * Chromatic notes (sharps/flats) snap to the nearest diatonic note.
  * Returns -1 if f0 is invalid.
  */
+const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+export function freqToNoteName(f0: number): string {
+  if (f0 <= 0) return '--';
+  const midi = 12 * Math.log2(f0 / 440) + 69;
+  const rounded = Math.round(midi);
+  const pitchClass = ((rounded % 12) + 12) % 12;
+  const octave = Math.floor(rounded / 12) - 1;
+  return NOTE_NAMES[pitchClass] + octave;
+}
+
+export function ratioToLabel(snapped: number): string {
+  for (const sacred of SACRED_RATIOS) {
+    if (Math.abs(snapped - sacred) / sacred < SNAP_THRESHOLD) {
+      return RATIO_LABELS[sacred] ?? '';
+    }
+  }
+  return '';
+}
+
 // C  Db  D  Eb  E  F  Gb  G  Ab  A  Bb  B
 const CHROMATIC_TO_DIATONIC = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
 

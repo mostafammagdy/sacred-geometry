@@ -404,6 +404,35 @@ void main() {
     }
 
     // ===========================================================
+    // BLOOM ON RESOLUTION
+    // When coherence is high (consonant) and impact fires (transient),
+    // the mandala "blooms" — brief outward brightness wave.
+    // This rewards the nervous system for tension → release.
+    // ===========================================================
+
+    float bloom = smoothstep(0.7, 1.0, u_coherence) * u_impact;
+    // Radial wave expanding outward
+    float bloomWave = smoothstep(0.5, 0.0, abs(r - 0.3 - bloom * 0.2));
+    col += u_color * bloom * bloomWave * 0.4;
+    // Overall brightness lift during resolution
+    col *= 1.0 + bloom * 0.15;
+
+    // ===========================================================
+    // BREATH GUIDE
+    // 5.5-second cycle (ideal breathing rate: ~11 breaths/min)
+    // Subtle radial ring that expands and contracts independently
+    // of the music. User syncs their breathing to it.
+    // ===========================================================
+
+    float breathPhase = sin(u_time * TAU / 5.5); // -1 to 1 over 5.5s
+    float breathRadius = 0.25 + 0.10 * breathPhase; // gentle expand/contract
+    float breathRing = sdRing(uv, breathRadius, 0.002);
+    float breathGlow = 0.0012 / (abs(breathRing) + 0.0012);
+    // Very subtle — warm white, fades with distance from ring
+    vec3 breathColor = vec3(1.0, 0.95, 0.85);
+    col += breathGlow * breathColor * 0.06;
+
+    // ===========================================================
     // POST-PROCESSING
     // ===========================================================
 

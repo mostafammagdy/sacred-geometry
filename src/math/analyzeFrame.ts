@@ -3,9 +3,14 @@
  * No React hooks, no Web Audio — just math.
  */
 import type { AudioParams } from '../hooks/useWebGL';
-import { expSmooth, computeRMS, computeHarmonicity } from './fastMath';
+import { expSmooth, dtAlpha, computeRMS, computeHarmonicity } from './fastMath';
 import { computeConsonance } from './consonance';
 import { snapRatio, freqToHue, hueToRGB, freqToCymatic, solfeggioPull, freqToNoteIndex } from './musicTheory';
+
+export interface FrameDebug {
+  rawRatio: number;
+  rawRMS: number;
+}
 
 export interface AnalyzerState {
   amplitude: number;
@@ -64,6 +69,7 @@ const ALPHA = {
  * @param clarity - Pitch detection confidence (0-1)
  * @param overtones - Detected overtone frequencies
  * @param prev - Previous analyzer state (for smoothing)
+ * @param dt - Actual frame duration in seconds (omit for fixed 60fps, e.g. offline mode)
  */
 export function analyzeFrame(
   timeBuf: Float32Array,
@@ -72,11 +78,30 @@ export function analyzeFrame(
   _clarity: number,
   overtones: number[],
   prev: AnalyzerState,
-): { params: AudioParams; next: AnalyzerState } {
+  dt?: number,
+): { params: AudioParams; next: AnalyzerState; debug: FrameDebug } {
+  // Scale smoothing alphas for actual framerate (identity at 60fps)
+  const a = dt != null ? {
+    amplitude:   dtAlpha(ALPHA.amplitude, dt),
+    dissonance:  dtAlpha(ALPHA.dissonance, dt),
+    folds:       dtAlpha(ALPHA.folds, dt),
+    harmonicity: dtAlpha(ALPHA.harmonicity, dt),
+    impact:      dtAlpha(ALPHA.impact, dt),
+    coherence:   dtAlpha(ALPHA.coherence, dt),
+    colorR:      dtAlpha(ALPHA.colorR, dt),
+    colorG:      dtAlpha(ALPHA.colorG, dt),
+    colorB:      dtAlpha(ALPHA.colorB, dt),
+    cymatic:     dtAlpha(ALPHA.cymatic, dt),
+    solfeggio:   dtAlpha(ALPHA.solfeggio, dt),
+    notes:       dtAlpha(0.15, dt),
+    decay:       dtAlpha(0.01, dt),
+    gate:        1 - Math.pow(1 - 0.05, dt / (1/60)),
+  } : { ...ALPHA, notes: 0.15, decay: 0.01, gate: 0.05 };
+
   // --- Amplitude ---
   const rms = computeRMS(timeBuf);
-  const gatedRMS = rms < NOISE_GATE ? prev.amplitude * 0.95 : rms;
-  const amplitude = expSmooth(gatedRMS, prev.amplitude, ALPHA.amplitude);
+  const gatedRMS = rms < NOISE_GATE ? prev.amplitude * (1 - a.gate) : rms;
+  const amplitude = expSmooth(gatedRMS, prev.amplitude, a.amplitude);
 
   // --- Spectral flux / impact ---
   let energy = 0;
@@ -86,7 +111,7 @@ export function analyzeFrame(
   }
   const rawImpact = Math.max(0, energy - prev.prevEnergy);
   const normalizedImpact = Math.min(1.0, rawImpact / (prev.prevEnergy + 0.001));
-  const impact = expSmooth(normalizedImpact, prev.impact, ALPHA.impact);
+  const impact = expSmooth(normalizedImpact, prev.impact, a.impact);
 
   // --- Pitch-derived params ---
   let folds = prev.folds;
@@ -98,6 +123,8 @@ export function analyzeFrame(
   let cymatic = prev.cymatic;
   let solfeggio = prev.solfeggio;
 
+  let rawRatio = 1.5;
+
   if (f0 > 0 && rms >= NOISE_GATE) {
     let dominantRatio = 1.5;
     if (overtones.length > 0) {
@@ -105,31 +132,32 @@ export function analyzeFrame(
       while (dominantRatio > 2.0) dominantRatio /= 2.0;
       while (dominantRatio < 1.0) dominantRatio *= 2.0;
     }
+    rawRatio = dominantRatio;
 
     const snapped = snapRatio(dominantRatio);
-    folds = expSmooth(snapped * 4.0, prev.folds, ALPHA.folds);
+    folds = expSmooth(snapped * 4.0, prev.folds, a.folds);
 
     const allFreqs = [f0, ...overtones];
     const consonance = computeConsonance(allFreqs);
-    dissonance = expSmooth(1.0 - consonance, prev.dissonance, ALPHA.dissonance);
+    dissonance = expSmooth(1.0 - consonance, prev.dissonance, a.dissonance);
 
-    harmonicity = expSmooth(computeHarmonicity(f0, overtones), prev.harmonicity, ALPHA.harmonicity);
+    harmonicity = expSmooth(computeHarmonicity(f0, overtones), prev.harmonicity, a.harmonicity);
 
     const hue = freqToHue(f0);
     const [tr, tg, tb] = hueToRGB(hue);
-    colorR = expSmooth(tr, prev.colorR, ALPHA.colorR);
-    colorG = expSmooth(tg, prev.colorG, ALPHA.colorG);
-    colorB = expSmooth(tb, prev.colorB, ALPHA.colorB);
+    colorR = expSmooth(tr, prev.colorR, a.colorR);
+    colorG = expSmooth(tg, prev.colorG, a.colorG);
+    colorB = expSmooth(tb, prev.colorB, a.colorB);
 
-    cymatic = expSmooth(freqToCymatic(f0), prev.cymatic, ALPHA.cymatic);
-    solfeggio = expSmooth(solfeggioPull(f0), prev.solfeggio, ALPHA.solfeggio);
+    cymatic = expSmooth(freqToCymatic(f0), prev.cymatic, a.cymatic);
+    solfeggio = expSmooth(solfeggioPull(f0), prev.solfeggio, a.solfeggio);
   } else {
-    folds = expSmooth(prev.folds, prev.folds, 0.01);
-    dissonance = expSmooth(prev.dissonance, prev.dissonance, 0.01);
-    harmonicity = expSmooth(prev.harmonicity, prev.harmonicity, 0.01);
+    folds = expSmooth(prev.folds, prev.folds, a.decay);
+    dissonance = expSmooth(prev.dissonance, prev.dissonance, a.decay);
+    harmonicity = expSmooth(prev.harmonicity, prev.harmonicity, a.decay);
   }
 
-  const coherence = expSmooth((1.0 - dissonance) * harmonicity, prev.coherence, ALPHA.coherence);
+  const coherence = expSmooth((1.0 - dissonance) * harmonicity, prev.coherence, a.coherence);
 
   // --- Active notes ---
   const targetNotes = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -143,7 +171,7 @@ export function analyzeFrame(
       }
     }
   }
-  const activeNotes = prev.activeNotes.map((p, i) => expSmooth(targetNotes[i], p, 0.15));
+  const activeNotes = prev.activeNotes.map((p, i) => expSmooth(targetNotes[i], p, a.notes));
 
   const params: AudioParams = {
     amplitude, folds, dissonance, harmonicity, impact, coherence,
@@ -156,5 +184,7 @@ export function analyzeFrame(
     colorR, colorG, colorB, prevEnergy: energy, cymatic, solfeggio, activeNotes,
   };
 
-  return { params, next };
+  const debug: FrameDebug = { rawRatio, rawRMS: rms };
+
+  return { params, next, debug };
 }

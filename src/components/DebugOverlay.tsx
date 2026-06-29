@@ -1,26 +1,26 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { AudioParams } from '../hooks/useWebGL';
+import type { DebugInfo, PerfInfo } from '../types/debug';
 
 interface DebugOverlayProps {
   audioRef: RefObject<AudioParams>;
+  debugRef?: RefObject<DebugInfo>;
+  perfRef?: RefObject<PerfInfo | null>;
 }
 
-interface DebugState {
-  folds: string;
-  dissonance: string;
-  amplitude: string;
-  harmonicity: string;
-  impact: string;
-  coherence: string;
-  cymatic: string;
-  solfeggio: string;
-  color: string;
-}
-
-export function DebugOverlay({ audioRef }: DebugOverlayProps) {
+export function DebugOverlay({ audioRef, debugRef, perfRef }: DebugOverlayProps) {
   const [visible, setVisible] = useState(false);
-  const [state, setState] = useState<DebugState | null>(null);
+  const [display, setDisplay] = useState('');
   const rafRef = useRef(0);
+
+  // Keyboard toggle: backtick key
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '`') setVisible(v => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     if (!visible) {
@@ -31,27 +31,51 @@ export function DebugOverlay({ audioRef }: DebugOverlayProps) {
     let frameCount = 0;
     const tick = () => {
       frameCount++;
-      // Update display at ~10fps to avoid React re-render overhead
       if (frameCount % 6 === 0) {
         const a = audioRef.current;
-        setState({
-          folds: a.folds.toFixed(2),
-          dissonance: a.dissonance.toFixed(2),
-          amplitude: a.amplitude.toFixed(3),
-          harmonicity: a.harmonicity.toFixed(2),
-          impact: a.impact.toFixed(3),
-          coherence: a.coherence.toFixed(2),
-          cymatic: a.cymatic.toFixed(1),
-          solfeggio: a.solfeggio.toFixed(2),
-          color: `${a.color[0].toFixed(2)}, ${a.color[1].toFixed(2)}, ${a.color[2].toFixed(2)}`,
-        });
+        const d = debugRef?.current;
+        const p = perfRef?.current;
+
+        let text = '';
+        if (p) {
+          text += `fps        ${p.fps.toFixed(0)} @ ${p.dpr.toFixed(2)}x dpr\n`;
+        }
+        text +=
+`folds      ${a.folds.toFixed(2)}
+dissonance ${a.dissonance.toFixed(2)}
+amplitude  ${a.amplitude.toFixed(3)}
+harmonicity${a.harmonicity.toFixed(2)}
+impact     ${a.impact.toFixed(3)}
+coherence  ${a.coherence.toFixed(2)}
+cymatic    ${a.cymatic.toFixed(1)} sides
+solfeggio  ${a.solfeggio.toFixed(2)}
+color      ${a.color[0].toFixed(2)}, ${a.color[1].toFixed(2)}, ${a.color[2].toFixed(2)}`;
+
+        if (d) {
+          const ratioStr = d.ratioLabel
+            ? `${d.rawRatio.toFixed(4)} -> ${d.snappedRatio.toFixed(4)} (${d.ratioLabel})`
+            : `${d.rawRatio.toFixed(4)} -> ${d.snappedRatio.toFixed(4)}`;
+          const otStr = d.overtones.length > 0
+            ? d.overtones.map(f => f.toFixed(0)).join(', ')
+            : '--';
+
+          text += `
+---------- raw ----------
+pitch      ${d.f0 > 0 ? d.f0.toFixed(1) + ' Hz (' + d.noteName + ')' : '--'}
+clarity    ${d.clarity.toFixed(2)}
+ratio      ${ratioStr}
+overtones  ${otStr}
+amp        ${d.rawAmplitude.toFixed(4)} raw  ${d.smoothedAmplitude.toFixed(4)} smooth`;
+        }
+
+        setDisplay(text);
       }
       rafRef.current = requestAnimationFrame(tick);
     };
 
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [visible, audioRef]);
+  }, [visible, audioRef, debugRef, perfRef]);
 
   return (
     <>
@@ -75,7 +99,7 @@ export function DebugOverlay({ audioRef }: DebugOverlayProps) {
         {visible ? 'Hide' : 'Debug'}
       </button>
 
-      {visible && state && (
+      {visible && display && (
         <div
           style={{
             position: 'fixed',
@@ -95,15 +119,7 @@ export function DebugOverlay({ audioRef }: DebugOverlayProps) {
             whiteSpace: 'pre',
           }}
         >
-{`folds      ${state.folds}
-dissonance ${state.dissonance}
-amplitude  ${state.amplitude}
-harmonicity${state.harmonicity}
-impact     ${state.impact}
-coherence  ${state.coherence}
-cymatic    ${state.cymatic} sides
-solfeggio  ${state.solfeggio}
-color      ${state.color}`}
+          {display}
         </div>
       )}
     </>
