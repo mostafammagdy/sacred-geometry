@@ -167,12 +167,14 @@ export function useOfflineAnalyzer() {
 
       const [freq, clarity] = detector.findPitch(chunk, sampleRate);
 
+      // One FFT per frame — reused for both overtone picking and analyzeFrame
+      const freqBuf = magnitudeSpectrum(chunk);
+
       let f0: number, clar: number, overtones: number[];
       if (clarity >= MIN_CLARITY && freq > 0) {
         f0 = freq;
         clar = clarity;
-        const freqData = magnitudeSpectrum(chunk);
-        overtones = pickOvertones(freqData, f0, sampleRate);
+        overtones = pickOvertones(freqBuf, f0, sampleRate);
         lastGoodF0 = f0;
         lastGoodClarity = clar;
         lastGoodOvertones = overtones;
@@ -182,7 +184,6 @@ export function useOfflineAnalyzer() {
         overtones = lastGoodOvertones;
       }
 
-      const freqBuf = magnitudeSpectrum(chunk);
       const { params, next } = analyzeFrame(chunk, freqBuf, f0, clar, overtones, prev);  // debug not needed offline
 
       writeFrame(tl, frame, params);

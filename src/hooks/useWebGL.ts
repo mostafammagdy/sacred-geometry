@@ -178,7 +178,7 @@ function mat4Multiply(out: Float32Array, a: Float32Array, b: Float32Array): Floa
 // ─── Stella octangula geometry ───────────────────────────────────────
 
 // Two interpenetrating tetrahedra, 8 vertices — sized to fit inside mandala center
-const SCALE = 0.18;
+const SCALE = 0.085;
 const STELLA_VERTS: [number, number, number][] = [
   // Tetrahedron A
   [ 1 * SCALE,  1 * SCALE,  1 * SCALE],  // 0: C
@@ -473,7 +473,7 @@ export function useWebGL(
     // ── Adaptive resolution scaling ──────────────────────────────────
     // Discrete DPR ladder (index 0 = crispest). We never exceed the
     // device's real DPR. Phones start lower since high-DPI fill rate is brutal.
-    const DPR_LADDER = [2.0, 1.5, 1.0, 0.75];
+    const DPR_LADDER = [2.0, 1.5, 1.0, 0.75, 0.5];
     let dprIndex = isMobile ? 2 : 0;
 
     // ── Resize handling ──
@@ -631,7 +631,7 @@ export function useWebGL(
       gl.drawElements(gl.TRIANGLES, edgeIndices.length, gl.UNSIGNED_SHORT, 0);
 
       // Draw vertex jewels (points)
-      gl.uniform1f(wirePointSizeLoc, isMobile ? 3.0 : 5.0);
+      gl.uniform1f(wirePointSizeLoc, isMobile ? 2.0 : 3.2);
       gl.drawArrays(gl.POINTS, pointOffset, 8);
 
       // Restore state

@@ -134,14 +134,18 @@ export function analyzeFrame(
     }
     rawRatio = dominantRatio;
 
+    // Harmonicity first — it gates the symmetry params below so chaotic,
+    // inharmonic attacks (low harmonicity, e.g. a loud strike) don't jerk
+    // folds/cymatic around. The geometry only re-shapes once the tone is pure.
+    harmonicity = expSmooth(computeHarmonicity(f0, overtones), prev.harmonicity, a.harmonicity);
+    const purityGate = Math.min(1, Math.max(0, (harmonicity - 0.4) / 0.4));
+
     const snapped = snapRatio(dominantRatio);
-    folds = expSmooth(snapped * 4.0, prev.folds, a.folds);
+    folds = expSmooth(snapped * 4.0, prev.folds, a.folds * purityGate);
 
     const allFreqs = [f0, ...overtones];
     const consonance = computeConsonance(allFreqs);
     dissonance = expSmooth(1.0 - consonance, prev.dissonance, a.dissonance);
-
-    harmonicity = expSmooth(computeHarmonicity(f0, overtones), prev.harmonicity, a.harmonicity);
 
     const hue = freqToHue(f0);
     const [tr, tg, tb] = hueToRGB(hue);
@@ -149,7 +153,7 @@ export function analyzeFrame(
     colorG = expSmooth(tg, prev.colorG, a.colorG);
     colorB = expSmooth(tb, prev.colorB, a.colorB);
 
-    cymatic = expSmooth(freqToCymatic(f0), prev.cymatic, a.cymatic);
+    cymatic = expSmooth(freqToCymatic(f0), prev.cymatic, a.cymatic * purityGate);
     solfeggio = expSmooth(solfeggioPull(f0), prev.solfeggio, a.solfeggio);
   } else {
     folds = expSmooth(prev.folds, prev.folds, a.decay);

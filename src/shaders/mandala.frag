@@ -196,7 +196,7 @@ float mandalaLayer(vec2 uv, float folds, float amplitude, float harmonicity, flo
 
     // Petal arcs
     vec2 petalP = kp - vec2(0.28, 0.0);
-    float petals = sdPolygon(petalP, 0.09 + 0.015 * sin(time * 0.7), max(folds - 1.0, 3.0));
+    float petals = sdPolygon(petalP, 0.09 + 0.015 * sin(time * 0.7), folds);
 
     // Mid ring
     float ring2 = sdRing(kp, 0.38, 0.005 + harmonicity * 0.006);
@@ -230,21 +230,12 @@ float mandalaLayer(vec2 uv, float folds, float amplitude, float harmonicity, flo
     float spokeMask = smoothstep(0.5, 0.1, rk);
     d = smin(d, spoke + 0.015 * (1.0 - spokeMask), 0.008);
 
-    // --- CYMATIC POLYGON (Chladni plate shape from pitch) ---
-    // sdPolygon directly on uv — clean readable shape from detected frequency
-    float cymaticShape = sdPolygon(uv, 0.32, u_cymatic);
-    float cymaticRing = abs(cymaticShape) - 0.003;
-    d = smin(d, cymaticRing, 0.02);
-
-    // --- NESTED POLYGON PROGRESSION ---
-    // Clean concentric polygons — sdPolygon directly, no kaleido seams
-    vec2 nest1UV = rot(uv, time * 0.05);
-    float nest1 = sdPolygon(nest1UV, 0.27, folds + 1.0);
-    d = smin(d, abs(nest1) - 0.002, 0.012);
-
-    vec2 nest2UV = rot(uv, -time * 0.04);
-    float nest2 = sdPolygon(nest2UV, 0.39, folds + 2.0);
-    d = smin(d, abs(nest2) - 0.002, 0.012);
+    // --- HARMONIC SUB-NEST ---
+    // One inner echo at the N/2 sub-harmonic — shares the dominant symmetry's
+    // DNA instead of introducing competing fold counts (N+1, N+2).
+    vec2 nestUV = rot(uv, time * 0.05);
+    float nest = sdPolygon(nestUV, 0.27, max(folds * 0.5, 3.0));
+    d = smin(d, abs(nest) - 0.002, 0.012);
 
     return d;
 }
@@ -300,7 +291,7 @@ void main() {
         float glow = 0.002 / (abs(d) + 0.002);
 
         // Layer opacity: center layer strongest, outer layers fainter
-        float layerAlpha = layer == 1 ? 1.0 : 0.30;
+        float layerAlpha = layer == 1 ? 1.0 : 0.22;
 
         // Color per layer
         float colorShift = li * 0.15;
@@ -318,7 +309,7 @@ void main() {
         }
 
         vec3 bandColor = palette(length(layerUV) * 1.5 + u_time * 0.15 + colorShift + 0.3, u_color);
-        col += (glow * lineColor * 0.6 + bandContrib * bandColor) * layerAlpha;
+        col += (glow * lineColor * 0.5 + bandContrib * bandColor) * layerAlpha;
 
         // Subtle fill on the central flower (only main layer)
         if (layer == 1) {
@@ -329,7 +320,7 @@ void main() {
 
             // Petal fill
             vec2 petalP = kp - vec2(0.28, 0.0);
-            float petals = sdPolygon(petalP, 0.09, max(u_folds - 1.0, 3.0));
+            float petals = sdPolygon(petalP, 0.09, u_folds);
             float petalFill = smoothstep(0.01, -0.02, petals);
             col += petalFill * palette(atan(layerUV.y, layerUV.x) / TAU + u_time * 0.05, u_color) * 0.08;
         }
@@ -449,6 +440,12 @@ void main() {
 
     // Amplitude ambient glow — very faint, preserve the void
     col += u_color * u_amplitude * 0.015;
+
+    // Negative-space halo — clear the core so the 3D stella reads as the heart
+    // of the mandala instead of competing with ring detail. The stella is drawn
+    // in a separate pass, so dimming the 2D glow here only opens up space for it.
+    float coreClear = smoothstep(0.12, 0.28, r);
+    col *= mix(0.18, 1.0, coreClear);
 
     // Background
     vec3 bg = vec3(0.008, 0.006, 0.012);

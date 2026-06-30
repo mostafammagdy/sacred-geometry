@@ -23,8 +23,8 @@ void main() {
 
     // ── Point jewel: soft circle with glow halo ──
     if (v_mode == 1) {
-        float intensity = 0.30 + v_glow * 0.70;
-        float alpha = 0.50 + v_glow * 0.50;
+        float intensity = 0.18 + v_glow * 0.42;
+        float alpha = 0.35 + v_glow * 0.45;
         vec2 pc = gl_PointCoord * 2.0 - 1.0;
         float dist = dot(pc, pc);
         float pointMask = 1.0 - smoothstep(0.4, 1.0, dist);
